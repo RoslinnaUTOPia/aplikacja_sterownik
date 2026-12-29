@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Monitoring wody</title>
+<style>
+  :root {
+    --bg: #101820;
+    --panel: #1E2D3B;
+    --chart-bg: #16222E;
+    --btn: #2A3B4D;
+    --teal: #7FDBCA;
+    --ok: #1F6F43;
+    --bad: #9C2F2F;
+    --nodata: #3A4654;
+    --muted: #AAB4BE;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: #fff; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    min-height: 100vh;
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  header { max-width: 960px; margin: 0 auto; padding: 18px 16px 4px; text-align: center; position: relative; }
+  h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 600; color: var(--teal); }
+  #status { margin: 8px 0 0; font-size: 1.15rem; color: var(--muted); min-height: 1.5em; }
+  #status.good { color: #7FDBA0; }
+  #status.bad { color: #FF6B6B; }
+  #login-btn {
+    position: absolute; right: 16px; top: 18px; background: var(--btn); border: 0;
+    border-radius: 10px; padding: 8px 14px; font-size: .95rem;
+  }
+  #demo-banner {
+    max-width: 960px; margin: 10px auto 0; padding: 10px 14px; border-radius: 10px;
+    background: #4B3B12; color: #FFD479; text-align: center; font-size: .95rem;
+  }
+
+  #sys-tabs { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .tab {
+    background: var(--btn); border: 0; border-radius: 12px; padding: 10px 18px; font-size: 1.05rem;
+  }
+  .tab[aria-pressed="true"] { background: var(--ok); }
+
+  main { max-width: 960px; margin: 0 auto; padding: 8px 16px 32px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 14px; }
+  .card {
+    border: 0; border-radius: 18px; background: var(--nodata); min-height: 250px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 22px 12px; transition: background .3s, opacity .1s;
+  }
+  .card:active { opacity: .7; }
+  .card.ok { background: var(--ok); }
+  .card.bad { background: var(--bad); }
+  .card .name { font-size: 1.3rem; }
+  .card .val { font-size: clamp(2.6rem, 9vw, 3.6rem); font-weight: 600; }
+  .card .unit { font-size: 1.2rem; color: #DDD; min-height: 1.5em; }
+
+  .panel { background: var(--panel); border-radius: 16px; padding: 18px; margin-top: 18px; }
+  .panel h2 { margin: 0 0 10px; font-size: 1.25rem; font-weight: 600; }
+  #pump-text { font-size: 1.15rem; margin-bottom: 12px; }
+  #pump-warn { color: #FFD479; font-size: .95rem; margin: 0 0 12px; }
+  .pump-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  select {
+    background: var(--btn); color: #fff; border: 0; border-radius: 10px; padding: 11px 12px; font: inherit;
+  }
+  .btn { background: var(--btn); border: 0; border-radius: 12px; padding: 12px 20px; font-size: 1.05rem; }
+  .btn.on { background: var(--ok); }
+  .btn.off { background: var(--bad); }
+  .btn:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
+  #pump-hint { color: var(--muted); font-size: .95rem; margin-top: 10px; }
+
+  /* Widok wykresu */
+  .topbar { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 8px; margin-top: 12px; }
+  #back { background: var(--btn); border: 0; border-radius: 12px; height: 52px; font-size: 1.6rem; }
+  #chart-title { text-align: center; font-size: 1.35rem; font-weight: 600; }
+  #chart-cur { color: var(--muted); font-size: 1.05rem; white-space: nowrap; }
+  .segment { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .segment button { background: var(--btn); border: 0; border-radius: 12px; padding: 12px 4px; font-size: 1.05rem; }
+  .segment button[aria-pressed="true"] { background: var(--ok); }
+  #chart-wrap { position: relative; margin-top: 14px; background: var(--chart-bg); border-radius: 16px; padding: 8px; }
+  #chart-wrap svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+  #chart-msg { text-align: center; color: var(--muted); padding: 60px 10px; }
+  #tip {
+    position: absolute; pointer-events: none; background: #0B1219; border: 1px solid #33485C; color: #fff;
+    border-radius: 8px; padding: 6px 9px; font-size: .9rem; white-space: nowrap; transform: translate(-50%, -120%);
+  }
+  .xlabel { text-align: right; color: #8899AA; font-size: .85rem; margin: 6px 6px 0; }
+
+  dialog { background: var(--panel); color: #fff; border: 0; border-radius: 16px; padding: 22px; width: min(92vw, 380px); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 14px; font-size: 1.25rem; }
+  dialog label { display: block; margin: 10px 0 4px; font-size: .95rem; color: var(--muted); }
+  dialog input {
+    width: 100%; background: var(--btn); border: 0; border-radius: 10px; padding: 12px; color: #fff; font: inherit;
+  }
+  #login-err { color: #FF6B6B; min-height: 1.4em; margin: 10px 0 0; font-size: .95rem; }
+  .dlg-row { display: flex; gap: 10px; margin-top: 14px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Monitoring wody</h1>
+  <button id="login-btn" type="button">Zaloguj</button>
+  <div id="sys-tabs" role="group" aria-label="Wybór systemu"></div>
+  <p id="status">Łączenie…</p>
+</header>
+<div id="demo-banner" hidden>TRYB DEMO: dane są wymyślone. Uzupełnij CONFIG na górze skryptu, aby połączyć się z Supabase.</div>
+
+<main id="view-main">
+  <div class="cards" id="cards"></div>
+
+  <section class="panel" id="pump-panel">
+    <h2>Pompka</h2>
+    <div id="pump-text">Stan pompki: nieznany</div>
+    <p id="pump-warn" hidden></p>
+    <div class="pump-row">
+      <select id="pump-dur" aria-label="Czas pracy pompki">
+        <option value="60">1 min</option>
+        <option value="120">2 min</option>
+        <option value="300" selected>5 min</option>
+        <option value="600">10 min</option>
+      </select>
+      <button class="btn on" id="pump-on" type="button">Włącz</button>
+      <button class="btn off" id="pump-off" type="button">Wyłącz</button>
+    </div>
+    <div id="pump-hint"></div>
+  </section>
+</main>
+
+<main id="view-chart" hidden>
+  <div class="topbar">
+    <button id="back" type="button" aria-label="Wróć do ekranu głównego">&#8592;</button>
+    <div id="chart-title"></div>
+    <div id="chart-cur"></div>
+  </div>
+  <div class="segment" id="ranges" role="group" aria-label="Zakres czasu"></div>
+  <div id="chart-wrap">
+    <div id="chart-msg" hidden></div>
+    <svg id="chart" viewBox="0 0 800 380" role="img" aria-label="Wykres"></svg>
+    <div id="tip" hidden></div>
+  </div>
+  <div class="xlabel">czas</div>
+</main>
+
+<dialog id="login">
+  <form id="login-form">
+    <h2>Logowanie</h2>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="pass">Hasło</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p id="login-err"></p>
+    <div class="dlg-row">
+      <button class="btn" type="button" id="login-cancel">Anuluj</button>
+      <button class="btn on" type="submit">Zaloguj</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+"use strict";
+
+/* ==================== KONFIGURACJA ==================== */
+const CONFIG = {
+  SUPABASE_URL: "",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
+  SUPABASE_ANON_KEY: "",  // klucz "anon public" (Project Settings -> API)
+
+  SYSTEMS: [
+    { id: 1, name: "Hydroponika 1" },
+    { id: 2, name: "Hydroponika 2" },
+  ],
+
+  // Zakresy "wszystko w porządku" (jak na ekranie) - orientacyjne, zmień pod swoje rośliny
+  RANGES: { temp: [18, 26], ph: [5.5, 6.5], ec: [0.8, 2.5] },
+
+  NO_DATA_S: 120,   // po ilu sekundach bez nowego odczytu pokazać "BRAK DANYCH"
+  POLL_MS: 5000,    // co ile odświeżać dane
+  PUMP_CONFIRM_S: 45
+};
+
+/* ==================== USTAWIENIA WIDOKU ==================== */
+const PARAMS = [
+  { key: "temp", name: "Temperatura", title: "Temperatura [°C]", unit: "°C", dec: 1, color: "#FFA94D", min: CONFIG.RANGES.temp[0], max: CONFIG.RANGES.temp[1], pad: 0.5 },
+  { key: "ph",   name: "pH",          title: "pH",               unit: "",   dec: 2, color: "#69DB7C", min: CONFIG.RANGES.ph[0],   max: CONFIG.RANGES.ph[1],   pad: 0.1 },
+  { key: "ec",   name: "EC (25 °C)",  title: "EC (25 °C) [mS/cm]", unit: "mS/cm", dec: 2, color: "#74C0FC", min: CONFIG.RANGES.ec[0], max: CONFIG.RANGES.ec[1], pad: 0.05 }
+];
+const RANGE_OPTS = [
+  { label: "Godzina", hours: 1 },
+  { label: "Dzień", hours: 24 },
+  { label: "Tydzień", hours: 168 },
+  { label: "Miesiąc", hours: 720 }
+];
+const BUCKETS = 240;
+
+const $ = (s) => document.querySelector(s);
+const DEMO = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY;
+
+const state = {
+  sys: CONFIG.SYSTEMS[0].id,
+  view: "main",
+  param: 0,
+  range: 0,
+  latest: null,
+  pumpStatus: null,
+  user: null,
+  pending: null,       // { sys, action, t }
+  series: [],
+  online: true,
+  error: ""
+};
+
+/* ==================== WARSTWA DANYCH ==================== */
+
+// ---- Tryb demo (dane wymyślone) ----
+function makeDemoApi() {
+  const pump = { 1: { running: false, until: 0 }, 2: { running: false, until: 0 } };
+  const val = (sys, t) => {
+    const b = sys === 1 ? 0 : 1, h = t / 3600000;
+    return {
+      temp: 22.5 + b * 1.2 + 1.5 * Math.sin(h / 3) + 0.15 * Math.sin(t / 60000),
+      ph: 6.0 + b * 0.15 + 0.25 * Math.sin(h / 5 + 1) + 0.02 * Math.sin(t / 30000),
+      ec: 1.6 + b * 0.2 + 0.3 * Math.sin(h / 7) + 0.02 * Math.cos(t / 45000)
+    };
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let user = null;
+  return {
+    async getLatest(sys) { const v = val(sys, Date.now()); return { created_at: new Date().toISOString(), ...v }; },
+    async getStatus(sys) {
+      const p = pump[sys];
+      if (p.running && Date.now() > p.until) p.running = false;
+      return { pump_running: p.running, pump_until: p.running ? new Date(p.until).toISOString() : null, last_seen: new Date().toISOString() };
+    },
+    async getSeries(sys, hours) {
+      const now = Date.now(), step = hours * 3600000 / BUCKETS, rows = [];
+      for (let i = 0; i < BUCKETS; i++) {
+        const t = now - (BUCKETS - 1 - i) * step;
+        if (hours >= 24 && i > 100 && i < 112) continue;   // przykładowa przerwa w danych
+        rows.push({ ts: new Date(t).toISOString(), ...val(sys, t) });
+      }
+      return rows;
+    },
+    async sendPump(sys, action, duration) {
+      await sleep(900);
+      const p = pump[sys];
+      if (action === "on") { p.running = true; p.until = Date.now() + duration * 1000; }
+      else { p.running = false; }
+    },
+    async getUser() { return user; },
+    async signIn() { user = { email: "demo" }; return user; },
+    async signOut() { user = null; },
+    onAuth() {}
+  };
+}
+
+// ---- Supabase ----
+function makeSupabaseApi() {
+  const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+  const check = (res) => { if (res.error) throw res.error; return res.data; };
+  return {
+    async getLatest(sys) {
+      const d = check(await sb.from("readings").select("*").eq("system_id", sys).order("created_at", { ascending: false }).limit(1));
+      return d && d[0] ? d[0] : null;
+    },
+    async getStatus(sys) {
+      return check(await sb.from("device_status").select("*").eq("system_id", sys).maybeSingle());
+    },
+    async getSeries(sys, hours) {
+      return check(await sb.rpc("get_series", { p_system: sys, p_hours: hours, p_buckets: BUCKETS })) || [];
+    },
+    async sendPump(sys, action, duration) {
+      check(await sb.from("commands").insert({ system_id: sys, action, duration_s: action === "on" ? duration : 0 }));
+    },
+    async getUser() {
+      const { data } = await sb.auth.getSession();
+      return data && data.session ? data.session.user : null;
+    },
+    async signIn(email, password) {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      return data.user;
+    },
+    async signOut() { await sb.auth.signOut(); },
+    onAuth(cb) { sb.auth.onAuthStateChange((_e, session) => cb(session ? session.user : null)); }
+  };
+}
+
+let api;
+
+/* ==================== POMOCNICZE ==================== */
+const fmt = (v, dec) => (v === null || v === undefined || Number.isNaN(+v) ? "--" : (+v).toFixed(dec));
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const sysName = (id) => (CONFIG.SYSTEMS.find((s) => s.id === id) || {}).name || `System ${id}`;
+
+function saveSys() { try { localStorage.setItem("sys", String(state.sys)); } catch (e) { /* brak pamięci */ } }
+function loadSys() {
+  try {
+    const v = parseInt(localStorage.getItem("sys"), 10);
+    if (CONFIG.SYSTEMS.some((s) => s.id === v)) state.sys = v;
+  } catch (e) { /* brak pamięci */ }
+}
+
+/* ==================== WIDOK GŁÓWNY ==================== */
+function buildTabs() {
+  const box = $("#sys-tabs");
+  box.innerHTML = "";
+  if (CONFIG.SYSTEMS.length < 2) return;
+  CONFIG.SYSTEMS.forEach((s) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.textContent = s.name;
+    b.dataset.id = s.id;
+    b.addEventListener("click", () => selectSystem(s.id));
+    box.appendChild(b);
+  });
+}
+
+function updateTabs() {
+  document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.id === state.sys)));
+}
+
+function buildCards() {
+  const box = $("#cards");
+  box.innerHTML = "";
+  PARAMS.forEach((p, i) => {
+    const c = document.createElement("button");
+    c.type = "button";
+    c.className = "card";
+    c.id = "card-" + p.key;
+    c.innerHTML = '<span class="name"></span><span class="val">--</span><span class="unit"></span>';
+    c.querySelector(".name").textContent = p.name;
+    c.querySelector(".unit").textContent = p.unit;
+    c.addEventListener("click", () => openChart(i));
+    box.appendChild(c);
+  });
+}
+
+function isFresh() {
+  if (!state.latest) return false;
+  return (Date.now() - new Date(state.latest.created_at).getTime()) / 1000 <= CONFIG.NO_DATA_S;
+}
+
+function renderMain() {
+  const fresh = isFresh();
+  PARAMS.forEach((p) => {
+    const c = $("#card-" + p.key);
+    const raw = state.latest ? state.latest[p.key] : null;
+    const has = fresh && raw !== null && raw !== undefined;
+    c.querySelector(".val").textContent = has ? fmt(raw, p.dec) : (fresh && p.key === "temp" ? "brak" : "--");
+    c.classList.toggle("ok", has && raw >= p.min && raw <= p.max);
+    c.classList.toggle("bad", (has && (raw < p.min || raw > p.max)) || (fresh && p.key === "temp" && !has));
+  });
+
+  const st = $("#status");
+  st.className = "";
+  if (state.error) { st.textContent = state.error; st.classList.add("bad"); }
+  else if (!state.latest) { st.textContent = "Czekam na dane…"; }
+  else if (!fresh) { st.textContent = `BRAK DANYCH z systemu: ${sysName(state.sys)}`; st.classList.add("bad"); }
+  else { st.textContent = "Połączono"; st.classList.add("good"); }
+
+  renderPump();
+}
+
+function renderPump() {
+  const s = state.pumpStatus;
+  let txt = "Stan pompki: nieznany";
+  if (s) {
+    if (s.pump_running) {
+      const rem = s.pump_until ? Math.max(0, Math.round((new Date(s.pump_until).getTime() - Date.now()) / 1000)) : 0;
+      txt = rem > 0 ? `Pompka: WŁĄCZONA (jeszcze ${mmss(rem)})` : "Pompka: WŁĄCZONA";
+    } else txt = "Pompka: wyłączona";
+  }
+  if (state.pending && state.pending.sys === state.sys) txt += "  –  wysłano, czekam na potwierdzenie z urządzenia…";
+  $("#pump-text").textContent = txt;
+
+  const warn = $("#pump-warn");
+  const offline = state.latest && !isFresh();
+  if (offline) {
+    warn.hidden = false;
+    warn.textContent = "Urządzenie nie odpowiada. Komenda zostanie wykonana dopiero po powrocie łączności i tylko jeśli minie mniej niż 2 minuty.";
+  } else if (state.msg) {
+    warn.hidden = false;
+    warn.textContent = state.msg;
+  } else warn.hidden = true;
+
+  const canControl = DEMO || !!state.user;
+  const busy = !!state.pending;
+  $("#pump-on").disabled = !canControl || busy;
+  $("#pump-off").disabled = !canControl || busy;
+  $("#pump-dur").disabled = !canControl || busy;
+  $("#pump-hint").textContent = canControl ? "Pompka sama się wyłączy po wybranym czasie (maks. 10 min)." : "Zaloguj się, aby sterować pompką.";
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  const sys = state.sys;
+  try {
+    const [latest, pumpStatus] = await Promise.all([api.getLatest(sys), api.getStatus(sys)]);
+    if (sys !== state.sys) return;   // w międzyczasie zmieniono system
+    state.latest = latest;
+    state.pumpStatus = pumpStatus;
+    state.error = "";
+    if (state.pending && state.pending.sys === sys) {
+      const want = state.pending.action === "on";
+      if (pumpStatus && pumpStatus.pump_running === want) { state.pending = null; state.msg = ""; }
+      else if (Date.now() - state.pending.t > CONFIG.PUMP_CONFIRM_S * 1000) {
+        state.pending = null;
+        state.msg = "Brak potwierdzenia z urządzenia. Sprawdź połączenie.";
+      }
+    }
+  } catch (e) {
+    state.error = "Błąd połączenia z bazą danych";
+  }
+  renderMain();
+  if (state.view === "chart") updateChartCurrent();
+}
+
+function selectSystem(id) {
+  if (id === state.sys) return;
+  state.sys = id;
+  state.latest = null;
+  state.pumpStatus = null;
+  state.pending = null;
+  state.msg = "";
+  saveSys();
+  updateTabs();
+  renderMain();
+  refresh();
+  if (state.view === "chart") loadChart();
+}
+
+async function sendPump(action) {
+  const dur = parseInt($("#pump-dur").value, 10);
+  state.msg = "";
+  state.pending = { sys: state.sys, action, t: Date.now() };
+  renderPump();
+  try {
+    await api.sendPump(state.sys, action, dur);
+    setTimeout(refresh, 1500);
+  } catch (e) {
+    state.pending = null;
+    state.msg = (e && e.message && /row-level|permission|JWT/i.test(e.message))
+      ? "Brak uprawnień. Zaloguj się ponownie." : "Nie udało się wysłać komendy.";
+    renderPump();
+  }
+}
+
+/* ==================== WYKRES ==================== */
+function openChart(i) {
+  state.param = i;
+  state.view = "chart";
+  $("#view-main").hidden = true;
+  $("#view-chart").hidden = false;
+  $("#chart-title").textContent = PARAMS[i].title;
+  updateChartCurrent();
+  loadChart();
+  window.scrollTo(0, 0);
+}
+
+function closeChart() {
+  state.view = "main";
+  $("#view-chart").hidden = true;
+  $("#view-main").hidden = false;
+}
+
+function updateChartCurrent() {
+  const p = PARAMS[state.param];
+  const ok = state.latest && isFresh() && state.latest[p.key] !== null && state.latest[p.key] !== undefined;
+  $("#chart-cur").textContent = "Teraz: " + (ok ? fmt(state.latest[p.key], p.dec) : "--");
+}
+
+function buildRanges() {
+  const box = $("#ranges");
+  box.innerHTML = "";
+  RANGE_OPTS.forEach((r, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = r.label;
+    b.addEventListener("click", () => { state.range = i; updateRanges(); loadChart(); });
+    box.appendChild(b);
+  });
+  updateRanges();
+}
+function updateRanges() {
+  [...$("#ranges").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === state.range)));
+}
+
+async function loadChart() {
+  const sys = state.sys, range = state.range;
+  try {
+    const rows = await api.getSeries(sys, RANGE_OPTS[range].hours);
+    if (sys !== state.sys || range !== state.range) return;
+    state.series = rows;
+    drawChart();
+  } catch (e) {
+    showChartMsg("Nie udało się pobrać danych do wykresu.");
+  }
+}
+
+function showChartMsg(text) {
+  $("#chart").innerHTML = "";
+  $("#chart-msg").hidden = false;
+  $("#chart-msg").textContent = text;
+  $("#chart").style.display = "none";
+}
+
+function xLabel(t, hours) {
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  if (hours <= 24) return hm;
+  return d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" });
+}
+
+let chartGeom = null;
+
+function drawChart() {
+  const p = PARAMS[state.param];
+  const hours = RANGE_OPTS[state.range].hours;
+  const pts = state.series
+    .filter((r) => r[p.key] !== null && r[p.key] !== undefined)
+    .map((r) => ({ t: new Date(r.ts).getTime(), v: +r[p.key] }))
+    .sort((a, b) => a.t - b.t);
+
+  if (!pts.length) { showChartMsg("Brak danych w tym zakresie czasu."); chartGeom = null; return; }
+  $("#chart-msg").hidden = true;
+  const svg = $("#chart");
+  svg.style.display = "";
+
+  const W = 800, H = 380, L = 64, R = 18, T = 18, B = 40;
+  const tmax = Date.now(), tmin = tmax - hours * 3600000;
+  let lo = Math.min(...pts.map((q) => q.v)), hi = Math.max(...pts.map((q) => q.v));
+  let pad = (hi - lo) * 0.1; if (pad < p.pad) pad = p.pad;
+  lo -= pad; hi += pad;
+  const X = (t) => L + ((t - tmin) / (tmax - tmin)) * (W - L - R);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+
+  const step = (hours * 3600000) / BUCKETS;
+  let d = "", prev = null;
+  pts.forEach((q) => {
+    const x = X(q.t).toFixed(1), y = Y(q.v).toFixed(1);
+    d += (prev === null || q.t - prev > step * 4 ? "M" : "L") + x + " " + y + " ";
+    prev = q.t;
+  });
+
+  let grid = "";
+  for (let i = 0; i <= 5; i++) {
+    const v = lo + ((hi - lo) * i) / 5, y = Y(v).toFixed(1);
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="#2F4156" stroke-width="1"/>` +
+            `<text x="${L - 8}" y="${(+y + 4).toFixed(1)}" text-anchor="end" fill="#DDE6EE" font-size="13">${v.toFixed(p.dec)}</text>`;
+  }
+  for (let i = 0; i <= 5; i++) {
+    const t = tmin + ((tmax - tmin) * i) / 5, x = X(t).toFixed(1);
+    grid += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="#223244" stroke-width="1"/>` +
+            `<text x="${x}" y="${H - B + 20}" text-anchor="${i === 0 ? "start" : i === 5 ? "end" : "middle"}" fill="#DDE6EE" font-size="13">${xLabel(t, hours)}</text>`;
+  }
+  svg.innerHTML = grid +
+    `<path d="${d}" fill="none" stroke="${p.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<line id="cross" y1="${T}" y2="${H - B}" stroke="#8899AA" stroke-width="1" stroke-dasharray="4 4" visibility="hidden"/>` +
+    `<circle id="dot" r="5" fill="${p.color}" stroke="#0B1219" stroke-width="2" visibility="hidden"/>`;
+  chartGeom = { pts, X, Y, W, H, L, R, p, hours };
+}
+
+function onChartMove(ev) {
+  if (!chartGeom) return;
+  const svg = $("#chart"), rect = svg.getBoundingClientRect();
+  const g = chartGeom;
+  const sx = ((ev.clientX - rect.left) / rect.width) * g.W;
+  let best = null, bd = Infinity;
+  g.pts.forEach((q) => { const dd = Math.abs(g.X(q.t) - sx); if (dd < bd) { bd = dd; best = q; } });
+  const cross = $("#cross"), dot = $("#dot"), tip = $("#tip");
+  if (!best || bd > 40) { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+  const x = g.X(best.t), y = g.Y(best.v);
+  cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+  dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("visibility", "visible");
+  const d = new Date(best.t);
+  tip.textContent = `${d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}  ·  ${best.v.toFixed(g.p.dec)} ${g.p.unit}`;
+  tip.hidden = false;
+  const wrap = $("#chart-wrap").getBoundingClientRect();
+  tip.style.left = Math.min(Math.max(rect.left - wrap.left + (x / g.W) * rect.width, 90), wrap.width - 90) + "px";
+  tip.style.top = (rect.top - wrap.top + (y / g.H) * rect.height) + "px";
+}
+
+/* ==================== LOGOWANIE ==================== */
+function renderAuth() {
+  const b = $("#login-btn");
+  if (DEMO) { b.hidden = true; return; }
+  b.hidden = false;
+  b.textContent = state.user ? "Wyloguj" : "Zaloguj";
+  b.title = state.user && state.user.email ? state.user.email : "";
+  renderPump();
+}
+
+/* ==================== START ==================== */
+async function init() {
+  if (DEMO) {
+    $("#demo-banner").hidden = false;
+    api = makeDemoApi();
+  } else if (window.supabase) {
+    api = makeSupabaseApi();
+  } else {
+    $("#status").textContent = "Nie udało się wczytać biblioteki Supabase (sprawdź internet).";
+    $("#status").className = "bad";
+    return;
+  }
+
+  loadSys();
+  buildTabs(); updateTabs(); buildCards(); buildRanges();
+
+  $("#back").addEventListener("click", closeChart);
+  $("#pump-on").addEventListener("click", () => sendPump("on"));
+  $("#pump-off").addEventListener("click", () => sendPump("off"));
+  $("#chart").addEventListener("pointermove", onChartMove);
+  $("#chart").addEventListener("pointerleave", () => { $("#tip").hidden = true; });
+
+  $("#login-btn").addEventListener("click", async () => {
+    if (state.user) { await api.signOut(); state.user = null; renderAuth(); return; }
+    $("#login-err").textContent = "";
+    $("#login").showModal();
+  });
+  $("#login-cancel").addEventListener("click", () => $("#login").close());
+  $("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#login-err").textContent = "";
+    try {
+      state.user = await api.signIn($("#email").value.trim(), $("#pass").value);
+      $("#pass").value = "";
+      $("#login").close();
+      renderAuth();
+    } catch (err) {
+      $("#login-err").textContent = "Nie udało się zalogować. Sprawdź e-mail i hasło.";
+    }
+  });
+  api.onAuth((u) => { state.user = u; renderAuth(); });
+
+  state.user = await api.getUser();
+  renderAuth();
+  renderMain();
+  refresh();
+
+  setInterval(refresh, CONFIG.POLL_MS);
+  setInterval(() => { if (state.pending) refresh(); }, 2000);           // szybciej, gdy czekamy na potwierdzenie
+  setInterval(() => { if (state.view === "chart") loadChart(); }, 60000);
+  setInterval(renderPump, 1000);                                        // odliczanie
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+}
+
+init();
+</script>
+</body>
+</html>
