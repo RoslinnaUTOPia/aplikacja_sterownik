@@ -171,8 +171,8 @@
 
 /* ==================== KONFIGURACJA ==================== */
 const CONFIG = {
-  SUPABASE_URL: "",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
-  SUPABASE_ANON_KEY: "",  // klucz "anon public" (Project Settings -> API)
+  SUPABASE_URL: "https://nhcsqqqcmmovktvkosoa.supabase.co/rest/v1/",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
+  SUPABASE_ANON_KEY: "sb_publishable_IvNICjuAhjiMw2GWLdwflQ_nzx3Ve-G",  // klucz "anon public" (Project Settings -> API)
 
   SYSTEMS: [
     { id: 1, name: "Hydroponika 1" },
@@ -181,6 +181,9 @@ const CONFIG = {
 
   // Zakresy "wszystko w porządku" (jak na ekranie) - orientacyjne, zmień pod swoje rośliny
   RANGES: { temp: [18, 26], ph: [5.5, 6.5], ec: [0.8, 2.5] },
+
+  // Sterowanie pompką. Zostaw false, dopóki pompka nie jest podłączona i wgrana jej obsługa na ESP32.
+  PUMP_ENABLED: false,
 
   NO_DATA_S: 120,   // po ilu sekundach bez nowego odczytu pokazać "BRAK DANYCH"
   POLL_MS: 5000,    // co ile odświeżać dane
@@ -372,6 +375,7 @@ function renderMain() {
 }
 
 function renderPump() {
+  if (!CONFIG.PUMP_ENABLED) return;
   const s = state.pumpStatus;
   let txt = "Stan pompki: nieznany";
   if (s) {
@@ -405,7 +409,10 @@ async function refresh() {
   if (document.hidden) return;
   const sys = state.sys;
   try {
-    const [latest, pumpStatus] = await Promise.all([api.getLatest(sys), api.getStatus(sys)]);
+    const [latest, pumpStatus] = await Promise.all([
+      api.getLatest(sys),
+      CONFIG.PUMP_ENABLED ? api.getStatus(sys) : Promise.resolve(null)
+    ]);
     if (sys !== state.sys) return;   // w międzyczasie zmieniono system
     state.latest = latest;
     state.pumpStatus = pumpStatus;
@@ -593,7 +600,7 @@ function onChartMove(ev) {
 /* ==================== LOGOWANIE ==================== */
 function renderAuth() {
   const b = $("#login-btn");
-  if (DEMO) { b.hidden = true; return; }
+  if (DEMO || !CONFIG.PUMP_ENABLED) { b.hidden = true; return; }   // logowanie potrzebne tylko do pompki
   b.hidden = false;
   b.textContent = state.user ? "Wyloguj" : "Zaloguj";
   b.title = state.user && state.user.email ? state.user.email : "";
@@ -613,6 +620,7 @@ async function init() {
     return;
   }
 
+  $("#pump-panel").hidden = !CONFIG.PUMP_ENABLED;
   loadSys();
   buildTabs(); updateTabs(); buildCards(); buildRanges();
 
