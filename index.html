@@ -171,8 +171,8 @@
 
 /* ==================== KONFIGURACJA ==================== */
 const CONFIG = {
-  SUPABASE_URL: "https://nhcsqqqcmmovktvkosoa.supabase.co/rest/v1/",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
-  SUPABASE_ANON_KEY: "sb_publishable_IvNICjuAhjiMw2GWLdwflQ_nzx3Ve-G",  // klucz "anon public" (Project Settings -> API)
+  SUPABASE_URL: "",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
+  SUPABASE_ANON_KEY: "",  // klucz "anon public" (Project Settings -> API)
 
   SYSTEMS: [
     { id: 1, name: "Hydroponika 1" },
@@ -267,7 +267,18 @@ function makeDemoApi() {
 
 // ---- Supabase ----
 function makeSupabaseApi() {
-  const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+  const KEY = CONFIG.SUPABASE_ANON_KEY;
+  const URL_ = CONFIG.SUPABASE_URL.replace(/\/+$/, "");   // bez ukośnika na końcu
+  // Nowe klucze "sb_publishable_..." wolno wysyłać tylko w nagłówku apikey, a biblioteka
+  // dokleja je też jako "Authorization: Bearer". Ten filtr usuwa ten drugi nagłówek.
+  const keyFetch = (input, init) => {
+    const opts = Object.assign({}, init || {});
+    const h = new Headers(opts.headers || {});
+    if (KEY.indexOf("sb_") === 0 && h.get("Authorization") === "Bearer " + KEY) h.delete("Authorization");
+    opts.headers = h;
+    return fetch(input, opts);
+  };
+  const sb = window.supabase.createClient(URL_, KEY, { global: { fetch: keyFetch } });
   const check = (res) => { if (res.error) throw res.error; return res.data; };
   return {
     async getLatest(sys) {
@@ -426,7 +437,9 @@ async function refresh() {
       }
     }
   } catch (e) {
-    state.error = "Błąd połączenia z bazą danych";
+    console.error("Błąd Supabase:", e);
+    const detail = e && (e.message || e.code) ? " (" + String(e.message || e.code).slice(0, 110) + ")" : "";
+    state.error = "Błąd połączenia z bazą danych" + detail;
   }
   renderMain();
   if (state.view === "chart") updateChartCurrent();
