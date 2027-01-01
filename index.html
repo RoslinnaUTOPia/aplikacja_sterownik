@@ -93,26 +93,43 @@
   }
   .xlabel { text-align: right; color: #8899AA; font-size: .85rem; margin: 6px 6px 0; }
 
-  dialog { background: var(--panel); color: #fff; border: 0; border-radius: 16px; padding: 22px; width: min(92vw, 380px); }
-  dialog::backdrop { background: rgba(0,0,0,.6); }
-  dialog h2 { margin: 0 0 14px; font-size: 1.25rem; }
-  dialog label { display: block; margin: 10px 0 4px; font-size: .95rem; color: var(--muted); }
-  dialog input {
-    width: 100%; background: var(--btn); border: 0; border-radius: 10px; padding: 12px; color: #fff; font: inherit;
+  /* Ekran logowania */
+  #gate { max-width: 420px; }
+  #gate .panel { margin-top: 28px; }
+  #gate h2 { margin: 0 0 8px; font-size: 1.3rem; }
+  #gate .info { color: var(--muted); font-size: .95rem; margin: 0 0 8px; }
+  #gate label { display: block; margin: 12px 0 4px; font-size: .95rem; color: var(--muted); }
+  #gate input {
+    width: 100%; background: var(--btn); border: 0; border-radius: 10px; padding: 13px; color: #fff; font: inherit;
   }
-  #login-err { color: #FF6B6B; min-height: 1.4em; margin: 10px 0 0; font-size: .95rem; }
-  .dlg-row { display: flex; gap: 10px; margin-top: 14px; justify-content: flex-end; }
+  #gate-err { color: #FF6B6B; min-height: 1.4em; margin: 12px 0 0; font-size: .95rem; }
+  #gate .btn { width: 100%; margin-top: 8px; }
 </style>
 </head>
 <body>
 
 <header>
   <h1>Monitoring wody</h1>
-  <button id="login-btn" type="button">Zaloguj</button>
+  <button id="login-btn" type="button" hidden>Wyloguj</button>
   <div id="sys-tabs" role="group" aria-label="Wybór systemu"></div>
   <p id="status">Łączenie…</p>
 </header>
 <div id="demo-banner" hidden>TRYB DEMO: dane są wymyślone. Uzupełnij CONFIG na górze skryptu, aby połączyć się z Supabase.</div>
+
+<main id="gate" hidden>
+  <section class="panel">
+    <form id="gate-form">
+      <h2>Zaloguj się</h2>
+      <p class="info">Dostęp tylko dla osób z kontem. Konta zakłada administrator.</p>
+      <label for="gate-email">E-mail</label>
+      <input id="gate-email" type="email" autocomplete="username" required>
+      <label for="gate-pass">Hasło</label>
+      <input id="gate-pass" type="password" autocomplete="current-password" required>
+      <p id="gate-err"></p>
+      <button class="btn on" type="submit">Zaloguj</button>
+    </form>
+  </section>
+</main>
 
 <main id="view-main">
   <div class="cards" id="cards"></div>
@@ -150,20 +167,7 @@
   <div class="xlabel">czas</div>
 </main>
 
-<dialog id="login">
-  <form id="login-form">
-    <h2>Logowanie</h2>
-    <label for="email">E-mail</label>
-    <input id="email" type="email" autocomplete="username" required>
-    <label for="pass">Hasło</label>
-    <input id="pass" type="password" autocomplete="current-password" required>
-    <p id="login-err"></p>
-    <div class="dlg-row">
-      <button class="btn" type="button" id="login-cancel">Anuluj</button>
-      <button class="btn on" type="submit">Zaloguj</button>
-    </div>
-  </form>
-</dialog>
+
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
@@ -171,8 +175,8 @@
 
 /* ==================== KONFIGURACJA ==================== */
 const CONFIG = {
-  SUPABASE_URL: "https://nhcsqqqcmmovktvkosoa.supabase.co",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
-  SUPABASE_ANON_KEY: "sb_publishable_IvNICjuAhjiMw2GWLdwflQ_nzx3Ve-G",  // klucz "anon public" (Project Settings -> API)
+  SUPABASE_URL: "",       // np. "https://abcdxyz.supabase.co"  (Project Settings -> API)
+  SUPABASE_ANON_KEY: "",  // klucz "anon public" (Project Settings -> API)
 
   SYSTEMS: [
     { id: 1, name: "Hydroponika 1" },
@@ -418,6 +422,7 @@ function renderPump() {
 
 async function refresh() {
   if (document.hidden) return;
+  if (!DEMO && !state.user) return;   // dane tylko po zalogowaniu
   const sys = state.sys;
   try {
     const [latest, pumpStatus] = await Promise.all([
@@ -611,13 +616,30 @@ function onChartMove(ev) {
 }
 
 /* ==================== LOGOWANIE ==================== */
+function resetData() {
+  state.latest = null;
+  state.pumpStatus = null;
+  state.pending = null;
+  state.series = [];
+  state.error = "";
+  state.msg = "";
+  state.view = "main";
+  chartGeom = null;
+  $("#chart").innerHTML = "";   // wyczysc wykres po wylogowaniu
+}
+
+// Pokazuje aplikację tylko zalogowanym; reszta widzi sam ekran logowania
 function renderAuth() {
+  const loggedIn = DEMO || !!state.user;
+  $("#gate").hidden = loggedIn;
+  $("#sys-tabs").hidden = !loggedIn;
+  $("#status").hidden = !loggedIn;
+  $("#view-main").hidden = !loggedIn || state.view !== "main";
+  $("#view-chart").hidden = !loggedIn || state.view !== "chart";
   const b = $("#login-btn");
-  if (DEMO || !CONFIG.PUMP_ENABLED) { b.hidden = true; return; }   // logowanie potrzebne tylko do pompki
-  b.hidden = false;
-  b.textContent = state.user ? "Wyloguj" : "Zaloguj";
+  b.hidden = DEMO || !state.user;
   b.title = state.user && state.user.email ? state.user.email : "";
-  renderPump();
+  renderMain();   // przy braku logowania czyści też kafelki ("--")
 }
 
 /* ==================== START ==================== */
@@ -644,24 +666,30 @@ async function init() {
   $("#chart").addEventListener("pointerleave", () => { $("#tip").hidden = true; });
 
   $("#login-btn").addEventListener("click", async () => {
-    if (state.user) { await api.signOut(); state.user = null; renderAuth(); return; }
-    $("#login-err").textContent = "";
-    $("#login").showModal();
+    try { await api.signOut(); } catch (e) { /* ignoruj */ }
+    state.user = null;
+    resetData();
+    renderAuth();
   });
-  $("#login-cancel").addEventListener("click", () => $("#login").close());
-  $("#login-form").addEventListener("submit", async (e) => {
+  $("#gate-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    $("#login-err").textContent = "";
+    $("#gate-err").textContent = "";
     try {
-      state.user = await api.signIn($("#email").value.trim(), $("#pass").value);
-      $("#pass").value = "";
-      $("#login").close();
+      state.user = await api.signIn($("#gate-email").value.trim(), $("#gate-pass").value);
+      $("#gate-pass").value = "";
       renderAuth();
+      refresh();
     } catch (err) {
-      $("#login-err").textContent = "Nie udało się zalogować. Sprawdź e-mail i hasło.";
+      $("#gate-err").textContent = "Nieprawidłowy e-mail lub hasło.";
     }
   });
-  api.onAuth((u) => { state.user = u; renderAuth(); });
+  api.onAuth((u) => {
+    const was = !!state.user;
+    state.user = u;
+    if (!u) resetData();
+    renderAuth();
+    if (u && !was) refresh();
+  });
 
   state.user = await api.getUser();
   renderAuth();
